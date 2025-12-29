@@ -1,899 +1,1018 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer, LineChart, Line 
-} from 'recharts';
-import { 
-  LayoutDashboard, Users, CreditCard, LogOut, CheckCircle, XCircle, 
-  Search, Download, Trash2, Eye, Menu, X, ChevronDown, ChevronUp,
-  GraduationCap, Phone, User, Hash, Layers, Send, MapPin, Droplet, HelpCircle, FileText
-} from 'lucide-react';
-import { initializeApp } from 'firebase/app';
-import { 
-  getAuth, 
-  signInAnonymously, 
-  signInWithCustomToken,
-  onAuthStateChanged,
-  signOut
-} from 'firebase/auth';
-import { 
-  getFirestore, 
-  collection, 
-  addDoc, 
-  query, 
-  where, 
-  getDocs, 
-  serverTimestamp, 
-  onSnapshot,
-  doc,
-  updateDoc,
-  deleteDoc,
-  orderBy 
-} from 'firebase/firestore';
-
-// --- Firebase Configuration ---
-const firebaseConfig = JSON.parse(__firebase_config);
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-
-// --- Constants & Config ---
-const ADMIN_USER = 'Roman860';
-const ADMIN_PASS = 'roman207';
-const COLLECTION_NAME = 'registrations';
-
-const SECTIONS = ['A', 'B'];
-const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8'];
-
-// --- Utility Functions ---
-const formatDate = (date) => {
-  if (!date || !date.seconds) return 'Pending...';
-  return new Date(date.seconds * 1000).toLocaleString();
-};
-
-const getDayString = (date) => {
-  if (!date || !date.seconds) return 'Today';
-  return new Date(date.seconds * 1000).toLocaleDateString();
-};
-
-const escapeCsv = (text) => {
-  if (text === null || text === undefined) return '';
-  const stringText = String(text);
-  if (stringText.includes(',') || stringText.includes('"') || stringText.includes('\n')) {
-    return `"${stringText.replace(/"/g, '""')}"`;
-  }
-  return stringText;
-};
-
-// --- Main Component ---
-export default function App() {
-  const [user, setUser] = useState(null);
-  const [view, setView] = useState('home'); // home, login, dashboard
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [registrations, setRegistrations] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [notification, setNotification] = useState(null);
-
-  useEffect(() => {
-    const initAuth = async () => {
-      if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-        await signInWithCustomToken(auth, __initial_auth_token);
-      } else {
-        await signInAnonymously(auth);
-      }
-    };
-    initAuth();
-    const unsubscribe = onAuthStateChanged(auth, (u) => {
-      setUser(u);
-      setLoading(false);
-    });
-    return () => unsubscribe();
-  }, []);
-
-  useEffect(() => {
-    if (!user) return;
-    const q = query(
-      collection(db, 'artifacts', appId, 'public', 'data', COLLECTION_NAME),
-      orderBy('createdAt', 'desc')
-    );
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-      setRegistrations(data);
-    }, (error) => {
-      console.error("Data fetch error:", error);
-    });
-    return () => unsubscribe();
-  }, [user]);
-
-  const showNotification = (msg, type = 'success') => {
-    setNotification({ msg, type });
-    setTimeout(() => setNotification(null), 4000);
-  };
-
-  const handleAdminLogin = (username, password) => {
-    if (username === ADMIN_USER && password === ADMIN_PASS) {
-      setIsAdmin(true);
-      setView('dashboard');
-      showNotification('Welcome back, Admin!', 'success');
-    } else {
-      showNotification('Invalid credentials', 'error');
-    }
-  };
-
-  const handleLogout = () => {
-    setIsAdmin(false);
-    setView('home');
-  };
-
-  const handleRegistration = async (formData) => {
-    if (!user) return;
-    try {
-      const q = query(
-        collection(db, 'artifacts', appId, 'public', 'data', COLLECTION_NAME),
-        where('studentId', '==', formData.studentId)
-      );
-      const querySnapshot = await getDocs(q);
-      
-      if (!querySnapshot.empty) {
-        showNotification('Student ID already registered!', 'error');
-        return;
-      }
-
-      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', COLLECTION_NAME), {
-        ...formData,
-        feePaid: false,
-        createdAt: serverTimestamp()
-      });
-
-      showNotification('Registration successful!', 'success');
-      return true; 
-    } catch (err) {
-      console.error(err);
-      showNotification('Submission failed. Try again.', 'error');
-      return false;
-    }
-  };
-
-  if (loading) return <div className="min-h-screen flex items-center justify-center bg-gray-100 text-gray-500">Loading Portal...</div>;
-
-  return (
-    <div className="min-h-screen bg-slate-50 font-sans text-slate-900">
-      {/* Notification Toast */}
-      {notification && (
-        <div className={`fixed top-4 right-4 z-50 px-6 py-4 rounded shadow-lg text-white transform transition-all duration-300 flex items-center space-x-2 ${notification.type === 'error' ? 'bg-red-600' : 'bg-green-600'}`}>
-          {notification.type === 'success' ? <CheckCircle size={20}/> : <XCircle size={20}/>}
-          <span>{notification.msg}</span>
-        </div>
-      )}
-
-      {/* Navigation */}
-      <nav className="bg-slate-900 text-white shadow-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center space-x-3 cursor-pointer" onClick={() => setView('home')}>
-            <div className="w-8 h-8 bg-red-600 rounded flex items-center justify-center font-bold text-lg">A</div>
-            <span className="font-bold text-xl tracking-tight">AUST MECHA 29</span>
-          </div>
-          <div>
-            {isAdmin ? (
-              <button 
-                onClick={handleLogout}
-                className="flex items-center space-x-2 bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded transition"
-              >
-                <LogOut size={16} />
-                <span>Logout</span>
-              </button>
-            ) : (
-              <button 
-                onClick={() => setView('login')}
-                className="text-slate-300 hover:text-white transition text-sm font-medium"
-              >
-                Admin Access
-              </button>
-            )}
-          </div>
-        </div>
-      </nav>
-
-      {/* Main Content Switch */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {view === 'home' && <RegistrationView onSubmit={handleRegistration} />}
-        {view === 'login' && <LoginView onLogin={handleAdminLogin} onCancel={() => setView('home')} />}
-        {view === 'dashboard' && isAdmin && (
-          <DashboardView 
-            data={registrations} 
-            db={db} 
-            appId={appId}
-            onNotification={showNotification}
-          />
-        )}
-      </main>
-
-      <footer className="bg-slate-900 text-slate-500 py-6 mt-12">
-        <div className="max-w-7xl mx-auto px-4 text-center text-sm">
-          <p>© {new Date().getFullYear()} AUST MECHA 29 Banner Opening Event.</p>
-          <p className="mt-1">Developed for Department of Mechanical Engineering.</p>
-        </div>
-      </footer>
-    </div>
-  );
-}
-
-// --- Sub-Components ---
-
-function RegistrationView({ onSubmit }) {
-  const [form, setForm] = useState({
-    name: '',
-    studentId: '',
-    roll: '',
-    section: 'A',
-    phone: '',
-    presentAddress: '',
-    permanentAddress: '',
-    bloodGroup: '',
-    paymentClaim: 'No', 
-  });
-  const [submitting, setSubmitting] = useState(false);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setSubmitting(true);
-    const success = await onSubmit(form);
-    if (success) {
-      setForm({ 
-        name: '', studentId: '', roll: '', section: 'A', phone: '',
-        presentAddress: '', permanentAddress: '', bloodGroup: '', paymentClaim: 'No'
-      });
-    }
-    setSubmitting(false);
-  };
-
-  return (
-    <div className="flex flex-col md:flex-row gap-12 items-start animate-fade-in">
-      {/* Hero / Info */}
-      <div className="md:w-1/3 pt-4">
-        <h1 className="text-4xl md:text-5xl font-extrabold text-slate-900 mb-6 leading-tight">
-          Banner Opening <span className="text-red-600">Ceremony</span>
-        </h1>
-        <p className="text-lg text-slate-600 mb-8 leading-relaxed">
-          Join us for the grand unveiling of the AUST MECHA 29 banner. 
-          Please fill in your detailed information to complete registration.
-        </p>
-
-        <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 space-y-4">
-          <div className="flex items-center space-x-4">
-            <div className="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center text-blue-600">
-              <GraduationCap size={20} />
-            </div>
-            <div>
-              <p className="font-semibold text-slate-900">ME Students Only</p>
-              <p className="text-sm text-slate-500">Academic verification required</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Form */}
-      <div className="md:w-2/3 w-full">
-        <div className="bg-white rounded-xl shadow-xl border border-slate-200 p-8">
-          <div className="mb-6 border-b border-slate-100 pb-4">
-            <h2 className="text-2xl font-bold text-slate-800">Registration Form</h2>
-            <p className="text-slate-500 text-sm mt-1">Please provide accurate details for the database.</p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-6">
-            
-            {/* Personal Info Group */}
-            <div className="space-y-4">
-              <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wider">Personal Information</h3>
-              
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Full Name (in English)</label>
-                <div className="relative">
-                  <User className="absolute left-3 top-3 text-slate-400" size={18} />
-                  <input
-                    required
-                    type="text"
-                    placeholder="Md Roman"
-                    className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition"
-                    value={form.name}
-                    onChange={e => setForm({...form, name: e.target.value})}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Phone Number</label>
-                  <div className="relative">
-                    <Phone className="absolute left-3 top-3 text-slate-400" size={18} />
-                    <input
-                      required
-                      type="tel"
-                      placeholder="017..."
-                      className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition"
-                      value={form.phone}
-                      onChange={e => setForm({...form, phone: e.target.value})}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Blood Group</label>
-                  <div className="relative">
-                    <Droplet className="absolute left-3 top-3 text-slate-400" size={18} />
-                    <select
-                      className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition appearance-none bg-white"
-                      value={form.bloodGroup}
-                      onChange={e => setForm({...form, bloodGroup: e.target.value})}
-                    >
-                      <option value="">Select Blood Group</option>
-                      {BLOOD_GROUPS.map(g => <option key={g} value={g}>{g}</option>)}
-                    </select>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Academic Info Group */}
-            <div className="space-y-4">
-              <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wider pt-2">Academic Details</h3>
-              
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Student ID</label>
-                  <div className="relative">
-                    <Hash className="absolute left-3 top-3 text-slate-400" size={18} />
-                    <input
-                      required
-                      type="text"
-                      placeholder="21.01.01.001"
-                      className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition"
-                      value={form.studentId}
-                      onChange={e => setForm({...form, studentId: e.target.value})}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Roll Number</label>
-                  <input
-                    required
-                    type="number"
-                    placeholder="01"
-                    className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition"
-                    value={form.roll}
-                    onChange={e => setForm({...form, roll: e.target.value})}
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Section</label>
-                  <div className="relative">
-                    <Layers className="absolute left-3 top-3 text-slate-400" size={18} />
-                    <select
-                      className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition appearance-none bg-white"
-                      value={form.section}
-                      onChange={e => setForm({...form, section: e.target.value})}
-                    >
-                      {SECTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Address Info Group */}
-            <div className="space-y-4">
-              <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wider pt-2">Contact Details</h3>
-              
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Present Address (In Details)</label>
-                <div className="relative">
-                  <MapPin className="absolute left-3 top-3 text-slate-400" size={18} />
-                  <textarea
-                    required
-                    rows="2"
-                    placeholder="House, Road, Area, City..."
-                    className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition"
-                    value={form.presentAddress}
-                    onChange={e => setForm({...form, presentAddress: e.target.value})}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Permanent Address (In Details)</label>
-                <div className="relative">
-                  <MapPin className="absolute left-3 top-3 text-slate-400" size={18} />
-                  <textarea
-                    required
-                    rows="2"
-                    placeholder="Village, Post Office, Thana, District..."
-                    className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition"
-                    value={form.permanentAddress}
-                    onChange={e => setForm({...form, permanentAddress: e.target.value})}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Payment Query */}
-            <div className="space-y-2 pt-2">
-              <label className="block text-sm font-medium text-slate-700">Have you paid the fee for the event?</label>
-              <div className="flex space-x-6">
-                <label className="flex items-center space-x-2 cursor-pointer">
-                  <input 
-                    type="radio" 
-                    name="paymentClaim" 
-                    value="Yes"
-                    checked={form.paymentClaim === 'Yes'}
-                    onChange={e => setForm({...form, paymentClaim: e.target.value})}
-                    className="w-4 h-4 text-red-600 focus:ring-red-500 border-gray-300"
-                  />
-                  <span className="text-slate-700">Yes</span>
-                </label>
-                <label className="flex items-center space-x-2 cursor-pointer">
-                  <input 
-                    type="radio" 
-                    name="paymentClaim" 
-                    value="No"
-                    checked={form.paymentClaim === 'No'}
-                    onChange={e => setForm({...form, paymentClaim: e.target.value})}
-                    className="w-4 h-4 text-red-600 focus:ring-red-500 border-gray-300"
-                  />
-                  <span className="text-slate-700">No</span>
-                </label>
-              </div>
-            </div>
-
-            <button
-              disabled={submitting}
-              type="submit"
-              className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-lg shadow-md hover:shadow-lg transform active:scale-95 transition-all flex items-center justify-center space-x-2 mt-4"
-            >
-              {submitting ? (
-                <span className="loader">Processing...</span>
-              ) : (
-                <>
-                  <Send size={18} />
-                  <span>Register Now</span>
-                </>
-              )}
-            </button>
-          </form>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function LoginView({ onLogin, onCancel }) {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    onLogin(username, password);
-  };
-
-  return (
-    <div className="max-w-md mx-auto mt-16 bg-white p-8 rounded-xl shadow-2xl border border-slate-100">
-      <div className="text-center mb-8">
-        <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4 text-slate-700">
-          <LayoutDashboard size={32} />
-        </div>
-        <h2 className="text-2xl font-bold text-slate-900">Admin Portal</h2>
-        <p className="text-slate-500">Secure access for organizers</p>
-      </div>
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Username</label>
-          <input
-            autoFocus
-            type="text"
-            className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Password</label>
-          <input
-            type="password"
-            className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </div>
-        <div className="flex space-x-3 pt-4">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="w-1/2 py-2 border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-700 font-medium transition"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            className="w-1/2 py-2 bg-blue-600 rounded-lg hover:bg-blue-700 text-white font-medium shadow-md transition"
-          >
-            Login
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-function DashboardView({ data, db, appId, onNotification }) {
-  const [filter, setFilter] = useState('');
-  const [selectedReg, setSelectedReg] = useState(null);
-
-  // --- Analytics Calculations ---
-  const stats = useMemo(() => {
-    const total = data.length;
-    const paid = data.filter(r => r.feePaid).length;
-    return {
-      total,
-      paid,
-      unpaid: total - paid,
-      revenue: paid * 100 
-    };
-  }, [data]);
-
-  const pieData = [
-    { name: 'Paid', value: stats.paid },
-    { name: 'Not Paid', value: stats.unpaid }
-  ];
-
-  const barData = useMemo(() => {
-    const counts = { A: 0, B: 0 };
-    data.forEach(r => { if (counts[r.section] !== undefined) counts[r.section]++; });
-    return Object.keys(counts).map(key => ({ name: `Section ${key}`, count: counts[key] }));
-  }, [data]);
-
-  const lineData = useMemo(() => {
-    const daily = {};
-    data.forEach(r => {
-      const day = getDayString(r.createdAt);
-      if (!daily[day]) daily[day] = 0;
-      daily[day]++;
-    });
-    return Object.keys(daily)
-      .sort((a, b) => new Date(a) - new Date(b))
-      .map(date => ({ date, registrations: daily[date] }));
-  }, [data]);
-
-  // --- Handlers ---
-  const toggleFee = async (id, currentStatus) => {
-    try {
-      await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', COLLECTION_NAME, id), {
-        feePaid: !currentStatus
-      });
-      onNotification(`Status updated to ${!currentStatus ? 'Paid' : 'Unpaid'}`);
-    } catch (e) {
-      onNotification('Update failed', 'error');
-    }
-  };
-
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this registration?')) return;
-    try {
-      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', COLLECTION_NAME, id));
-      onNotification('Registration deleted', 'success');
-      setSelectedReg(null);
-    } catch (e) {
-      onNotification('Delete failed', 'error');
-    }
-  };
-
-  const handleExport = () => {
-    try {
-      if (data.length === 0) {
-        onNotification('No data to export', 'error');
-        return;
-      }
-      
-      const headers = ['Name', 'Student ID', 'Roll', 'Section', 'Phone', 'Blood Group', 'Present Addr', 'Permanent Addr', 'User Claims Paid', 'Official Status', 'Registered At'];
-      
-      const rowData = data.map(r => [
-        escapeCsv(r.name),
-        escapeCsv(r.studentId),
-        escapeCsv(r.roll),
-        escapeCsv(r.section),
-        escapeCsv(r.phone),
-        escapeCsv(r.bloodGroup),
-        escapeCsv(r.presentAddress),
-        escapeCsv(r.permanentAddress),
-        escapeCsv(r.paymentClaim || 'No'),
-        escapeCsv(r.feePaid ? 'Paid' : 'Unpaid'),
-        escapeCsv(formatDate(r.createdAt))
-      ].join(','));
-
-      // Add BOM for Excel compatibility
-      const csvContent = "\uFEFF" + [headers.join(','), ...rowData].join('\n');
-      
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `AUST_MECHA_29_Registrations_${new Date().toISOString().slice(0,10)}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      onNotification('Export downloaded successfully!', 'success');
-      
-    } catch (error) {
-      console.error("Export failed:", error);
-      onNotification('Export failed. Check console.', 'error');
-    }
-  };
-
-  const filteredData = data.filter(r => 
-    r.name.toLowerCase().includes(filter.toLowerCase()) || 
-    r.studentId.includes(filter)
-  );
-
-  return (
-    <div className="space-y-8 animate-fade-in">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h2 className="text-3xl font-bold text-slate-800">Admin Dashboard</h2>
-          <p className="text-slate-500">Overview of AUST MECHA 29 registrations</p>
-        </div>
-        <div className="flex space-x-3">
-          <button onClick={handleExport} className="flex items-center space-x-2 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg transition shadow-sm">
-            <Download size={18} />
-            <span>Export CSV</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Stat Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <StatCard title="Total Registrations" value={stats.total} icon={<Users className="text-blue-500" />} color="blue" />
-        <StatCard title="Total Fee Paid" value={stats.paid} icon={<CheckCircle className="text-green-500" />} color="green" />
-        <StatCard title="Pending Payments" value={stats.unpaid} icon={<XCircle className="text-red-500" />} color="red" />
-      </div>
-
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-          <h3 className="text-lg font-semibold mb-4 text-slate-800">Payment Status</h3>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={pieData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={60}
-                  outerRadius={80}
-                  fill="#8884d8"
-                  paddingAngle={5}
-                  dataKey="value"
-                >
-                  <Cell fill="#10B981" /> {/* Green for Paid */}
-                  <Cell fill="#EF4444" /> {/* Red for Unpaid */}
-                </Pie>
-                <RechartsTooltip />
-                <Legend verticalAlign="bottom" height={36}/>
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-          <h3 className="text-lg font-semibold mb-4 text-slate-800">Section Distribution</h3>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={barData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="name" />
-                <YAxis allowDecimals={false} />
-                <RechartsTooltip cursor={{fill: '#f1f5f9'}} />
-                <Bar dataKey="count" fill="#3B82F6" radius={[4, 4, 0, 0]} barSize={50} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 lg:col-span-2">
-           <h3 className="text-lg font-semibold mb-4 text-slate-800">Registration Trend</h3>
-           <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={lineData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="date" />
-                <YAxis allowDecimals={false} />
-                <RechartsTooltip />
-                <Line type="monotone" dataKey="registrations" stroke="#6366f1" strokeWidth={3} dot={{r: 4}} activeDot={{r: 8}} />
-              </LineChart>
-            </ResponsiveContainer>
-           </div>
-        </div>
-      </div>
-
-      {/* Data Table */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="p-6 border-b border-slate-100 flex flex-col md:flex-row justify-between items-center gap-4">
-          <h3 className="text-lg font-semibold text-slate-800">Submission Records</h3>
-          <div className="relative w-full md:w-64">
-            <Search className="absolute left-3 top-2.5 text-slate-400" size={18} />
-            <input 
-              type="text" 
-              placeholder="Search ID or Name..." 
-              className="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              value={filter}
-              onChange={e => setFilter(e.target.value)}
-            />
-          </div>
-        </div>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AUST MECHA 29 Banner Opening</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+    
+    <!-- React and Recharts -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/recharts@2.8.0/umd/Recharts.js"></script>
+    
+    <!-- Lucide React Icons -->
+    <script src="https://unpkg.com/lucide-react@latest"></script>
+    
+    <style>
+        @keyframes fade-in {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
         
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50 text-slate-600 text-sm font-semibold uppercase tracking-wider">
-                <th className="px-6 py-4">Name</th>
-                <th className="px-6 py-4">Student ID</th>
-                <th className="px-6 py-4">Roll</th>
-                <th className="px-6 py-4">Phone</th>
-                <th className="px-6 py-4">Status</th>
-                <th className="px-6 py-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredData.length > 0 ? filteredData.map((reg) => (
-                <tr key={reg.id} className="hover:bg-slate-50 transition">
-                  <td className="px-6 py-4 font-medium text-slate-900">
-                    {reg.name}
-                    {reg.paymentClaim === 'Yes' && !reg.feePaid && (
-                      <span className="block text-xs text-orange-500 font-normal">Claims Paid</span>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 text-slate-600 font-mono text-sm">{reg.studentId}</td>
-                  <td className="px-6 py-4 text-slate-600">{reg.roll}</td>
-                  <td className="px-6 py-4 text-slate-600 text-sm">{reg.phone}</td>
-                  <td className="px-6 py-4">
-                    <button 
-                      onClick={() => toggleFee(reg.id, reg.feePaid)}
-                      className={`flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-bold transition ${reg.feePaid ? 'bg-green-100 text-green-700 hover:bg-green-200' : 'bg-red-100 text-red-700 hover:bg-red-200'}`}
-                    >
-                      {reg.feePaid ? <CheckCircle size={12} /> : <XCircle size={12} />}
-                      <span>{reg.feePaid ? 'VERIFIED PAID' : 'NOT VERIFIED'}</span>
-                    </button>
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <div className="flex justify-end space-x-2">
-                      <button 
-                        onClick={() => setSelectedReg(reg)}
-                        className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition"
-                      >
-                        <Eye size={18} />
-                      </button>
-                      <button 
-                        onClick={() => handleDelete(reg.id)}
-                        className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition"
-                      >
-                        <Trash2 size={18} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              )) : (
-                <tr>
-                  <td colSpan="6" className="px-6 py-12 text-center text-slate-400">
-                    No records found matching your search.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Detail Modal */}
-      {selectedReg && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-6 animate-scale-in overflow-y-auto max-h-[90vh]">
-            <div className="flex justify-between items-start mb-6">
-              <div>
-                <h3 className="text-2xl font-bold text-slate-900">{selectedReg.name}</h3>
-                <p className="text-slate-500">{selectedReg.studentId} | Roll: {selectedReg.roll}</p>
-              </div>
-              <button onClick={() => setSelectedReg(null)} className="text-slate-400 hover:text-slate-600">
-                <X size={24} />
-              </button>
-            </div>
+        @keyframes scale-in {
+            from { opacity: 0; transform: scale(0.9); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        
+        .animate-fade-in {
+            animation: fade-in 0.5s ease-out;
+        }
+        
+        .animate-scale-in {
+            animation: scale-in 0.3s ease-out;
+        }
+        
+        .loader {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 2px solid #f3f3f3;
+            border-top: 2px solid #dc2626;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 font-sans text-slate-900">
+    <div id="root" class="min-h-screen"></div>
+    
+    <!-- Replace these with your actual Firebase config -->
+    <script>
+        // Replace these with your Firebase configuration
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_PROJECT.firebaseapp.com",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_PROJECT.appspot.com",
+            messagingSenderId: "YOUR_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+        
+        const appId = 'aust-mecha-29';
+        const initialAuthToken = null; // Set this if you have a custom token
+    </script>
+    
+    <!-- Main Application Script -->
+    <script type="text/babel">
+        // Extract Recharts components from global Recharts object
+        const { 
+            PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, 
+            CartesianGrid, Tooltip: RechartsTooltip, Legend, 
+            ResponsiveContainer, LineChart, Line 
+        } = Recharts;
+        
+        // Extract Lucide icons from global LucideReact object
+        const { 
+            LayoutDashboard, Users, CreditCard, LogOut, CheckCircle, XCircle, 
+            Search, Download, Trash2, Eye, Menu, X, ChevronDown, ChevronUp,
+            GraduationCap, Phone, User, Hash, Layers, Send, MapPin, Droplet, HelpCircle, FileText
+        } = lucideReact;
+        
+        // Constants
+        const ADMIN_USER = 'Roman860';
+        const ADMIN_PASS = 'roman207';
+        const COLLECTION_NAME = 'registrations';
+        const SECTIONS = ['A', 'B'];
+        const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+        
+        // Utility Functions
+        const formatDate = (date) => {
+            if (!date || !date.seconds) return 'Pending...';
+            return new Date(date.seconds * 1000).toLocaleString();
+        };
+        
+        const getDayString = (date) => {
+            if (!date || !date.seconds) return 'Today';
+            return new Date(date.seconds * 1000).toLocaleDateString();
+        };
+        
+        const escapeCsv = (text) => {
+            if (text === null || text === undefined) return '';
+            const stringText = String(text);
+            if (stringText.includes(',') || stringText.includes('"') || stringText.includes('\n')) {
+                return `"${stringText.replace(/"/g, '""')}"`;
+            }
+            return stringText;
+        };
+        
+        // Main App Component
+        function App() {
+            const [user, setUser] = React.useState(null);
+            const [view, setView] = React.useState('home');
+            const [isAdmin, setIsAdmin] = React.useState(false);
+            const [registrations, setRegistrations] = React.useState([]);
+            const [loading, setLoading] = React.useState(true);
+            const [notification, setNotification] = React.useState(null);
             
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-4">
-                <h4 className="font-semibold text-slate-800 border-b border-slate-100 pb-2">Academic & Personal</h4>
-                <DetailRow label="Section" value={selectedReg.section} />
-                <DetailRow label="Phone" value={selectedReg.phone} />
-                <DetailRow label="Blood Group" value={selectedReg.bloodGroup || 'Not Provided'} />
-                <DetailRow label="Registered At" value={formatDate(selectedReg.createdAt)} />
-              </div>
-
-              <div className="space-y-4">
-                 <h4 className="font-semibold text-slate-800 border-b border-slate-100 pb-2">Addresses</h4>
-                 <div>
-                   <span className="text-xs text-slate-500 uppercase tracking-wider block mb-1">Present Address</span>
-                   <p className="text-sm text-slate-800 bg-slate-50 p-2 rounded border border-slate-100">{selectedReg.presentAddress || 'N/A'}</p>
-                 </div>
-                 <div>
-                   <span className="text-xs text-slate-500 uppercase tracking-wider block mb-1">Permanent Address</span>
-                   <p className="text-sm text-slate-800 bg-slate-50 p-2 rounded border border-slate-100">{selectedReg.permanentAddress || 'N/A'}</p>
-                 </div>
-              </div>
-            </div>
-
-            <div className="mt-6 p-4 bg-slate-50 rounded-lg border border-slate-100">
-              <h4 className="font-semibold text-slate-800 mb-2">Payment Verification</h4>
-              <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-                <div className="flex items-center space-x-2">
-                  <span className="text-sm text-slate-500">Student Claims:</span>
-                  <span className={`font-bold ${selectedReg.paymentClaim === 'Yes' ? 'text-green-600' : 'text-red-500'}`}>
-                    {selectedReg.paymentClaim === 'Yes' ? 'Paid' : 'Not Paid'}
-                  </span>
-                </div>
+            React.useEffect(() => {
+                // Initialize Firebase
+                const app = firebase.initializeApp(firebaseConfig);
+                const auth = firebase.auth();
+                const db = firebase.firestore();
                 
-                <div className="flex items-center space-x-4">
-                  <span className="text-sm text-slate-500">Official Status:</span>
-                  <button 
-                    onClick={() => toggleFee(selectedReg.id, selectedReg.feePaid)}
-                    className={`px-4 py-2 rounded-lg text-sm font-bold transition shadow-sm ${selectedReg.feePaid ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-red-600 text-white hover:bg-red-700'}`}
-                  >
-                    {selectedReg.feePaid ? 'Verified Paid' : 'Mark as Unpaid'}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-8 flex justify-end">
-               <button 
-                 onClick={() => setSelectedReg(null)}
-                 className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg transition"
-               >
-                 Close
-               </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function StatCard({ title, value, icon, color }) {
-  const bgColors = {
-    blue: 'bg-blue-50',
-    green: 'bg-green-50',
-    red: 'bg-red-50'
-  };
-
-  return (
-    <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 flex items-center space-x-4 hover:shadow-md transition duration-300">
-      <div className={`w-12 h-12 rounded-full ${bgColors[color]} flex items-center justify-center`}>
-        {icon}
-      </div>
-      <div>
-        <p className="text-slate-500 text-sm font-medium">{title}</p>
-        <h4 className="text-2xl font-bold text-slate-900">{value}</h4>
-      </div>
-    </div>
-  );
-}
-
-function DetailRow({ label, value }) {
-  return (
-    <div className="flex justify-between items-center py-1">
-      <span className="text-slate-500 text-sm">{label}</span>
-      <span className="text-slate-900 font-medium">{value}</span>
-    </div>
-  );
-}
-
-
+                const initAuth = async () => {
+                    try {
+                        if (initialAuthToken) {
+                            await auth.signInWithCustomToken(initialAuthToken);
+                        } else {
+                            await auth.signInAnonymously();
+                        }
+                    } catch (error) {
+                        console.error('Auth error:', error);
+                    }
+                };
+                
+                initAuth();
+                
+                const unsubscribe = auth.onAuthStateChanged((user) => {
+                    setUser(user);
+                    setLoading(false);
+                });
+                
+                // Fetch data when user is authenticated
+                if (user) {
+                    const q = db.collection('artifacts')
+                        .doc(appId)
+                        .collection('public')
+                        .doc('data')
+                        .collection(COLLECTION_NAME)
+                        .orderBy('createdAt', 'desc');
+                    
+                    const snapshotUnsubscribe = q.onSnapshot(
+                        (snapshot) => {
+                            const data = snapshot.docs.map(doc => ({
+                                id: doc.id,
+                                ...doc.data()
+                            }));
+                            setRegistrations(data);
+                        },
+                        (error) => {
+                            console.error("Data fetch error:", error);
+                        }
+                    );
+                    
+                    return () => {
+                        unsubscribe();
+                        snapshotUnsubscribe();
+                    };
+                }
+                
+                return unsubscribe;
+            }, [user]);
+            
+            const showNotification = (msg, type = 'success') => {
+                setNotification({ msg, type });
+                setTimeout(() => setNotification(null), 4000);
+            };
+            
+            const handleAdminLogin = (username, password) => {
+                if (username === ADMIN_USER && password === ADMIN_PASS) {
+                    setIsAdmin(true);
+                    setView('dashboard');
+                    showNotification('Welcome back, Admin!', 'success');
+                } else {
+                    showNotification('Invalid credentials', 'error');
+                }
+            };
+            
+            const handleLogout = () => {
+                setIsAdmin(false);
+                setView('home');
+            };
+            
+            const handleRegistration = async (formData) => {
+                if (!user) return;
+                try {
+                    const db = firebase.firestore();
+                    const q = db.collection('artifacts')
+                        .doc(appId)
+                        .collection('public')
+                        .doc('data')
+                        .collection(COLLECTION_NAME)
+                        .where('studentId', '==', formData.studentId);
+                    
+                    const querySnapshot = await q.get();
+                    
+                    if (!querySnapshot.empty) {
+                        showNotification('Student ID already registered!', 'error');
+                        return false;
+                    }
+                    
+                    await db.collection('artifacts')
+                        .doc(appId)
+                        .collection('public')
+                        .doc('data')
+                        .collection(COLLECTION_NAME)
+                        .add({
+                            ...formData,
+                            feePaid: false,
+                            createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                        });
+                    
+                    showNotification('Registration successful!', 'success');
+                    return true;
+                } catch (err) {
+                    console.error(err);
+                    showNotification('Submission failed. Try again.', 'error');
+                    return false;
+                }
+            };
+            
+            if (loading) {
+                return React.createElement('div', {
+                    className: 'min-h-screen flex items-center justify-center bg-gray-100 text-gray-500'
+                }, 'Loading Portal...');
+            }
+            
+            return React.createElement('div', { className: 'min-h-screen bg-slate-50 font-sans text-slate-900' },
+                // Notification Toast
+                notification && React.createElement('div', {
+                    className: `fixed top-4 right-4 z-50 px-6 py-4 rounded shadow-lg text-white transform transition-all duration-300 flex items-center space-x-2 ${notification.type === 'error' ? 'bg-red-600' : 'bg-green-600'}`
+                },
+                    notification.type === 'success' ? 
+                        React.createElement(CheckCircle, { size: 20 }) : 
+                        React.createElement(XCircle, { size: 20 }),
+                    React.createElement('span', null, notification.msg)
+                ),
+                
+                // Navigation
+                React.createElement('nav', { className: 'bg-slate-900 text-white shadow-md' },
+                    React.createElement('div', { className: 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between' },
+                        React.createElement('div', {
+                            className: 'flex items-center space-x-3 cursor-pointer',
+                            onClick: () => setView('home')
+                        },
+                            React.createElement('div', { className: 'w-8 h-8 bg-red-600 rounded flex items-center justify-center font-bold text-lg' }, 'A'),
+                            React.createElement('span', { className: 'font-bold text-xl tracking-tight' }, 'AUST MECHA 29')
+                        ),
+                        React.createElement('div', null,
+                            isAdmin ? 
+                                React.createElement('button', {
+                                    onClick: handleLogout,
+                                    className: 'flex items-center space-x-2 bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded transition'
+                                },
+                                    React.createElement(LogOut, { size: 16 }),
+                                    React.createElement('span', null, 'Logout')
+                                ) :
+                                React.createElement('button', {
+                                    onClick: () => setView('login'),
+                                    className: 'text-slate-300 hover:text-white transition text-sm font-medium'
+                                }, 'Admin Access')
+                        )
+                    )
+                ),
+                
+                // Main Content
+                React.createElement('main', { className: 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8' },
+                    view === 'home' && React.createElement(RegistrationView, { onSubmit: handleRegistration }),
+                    view === 'login' && React.createElement(LoginView, {
+                        onLogin: handleAdminLogin,
+                        onCancel: () => setView('home')
+                    }),
+                    view === 'dashboard' && isAdmin && React.createElement(DashboardView, {
+                        data: registrations,
+                        onNotification: showNotification
+                    })
+                ),
+                
+                // Footer
+                React.createElement('footer', { className: 'bg-slate-900 text-slate-500 py-6 mt-12' },
+                    React.createElement('div', { className: 'max-w-7xl mx-auto px-4 text-center text-sm' },
+                        React.createElement('p', null, `© ${new Date().getFullYear()} AUST MECHA 29 Banner Opening Event.`),
+                        React.createElement('p', { className: 'mt-1' }, 'Developed for Department of Mechanical Engineering.')
+                    )
+                )
+            );
+        }
+        
+        // Registration View Component
+        function RegistrationView({ onSubmit }) {
+            const [form, setForm] = React.useState({
+                name: '',
+                studentId: '',
+                roll: '',
+                section: 'A',
+                phone: '',
+                presentAddress: '',
+                permanentAddress: '',
+                bloodGroup: '',
+                paymentClaim: 'No',
+            });
+            const [submitting, setSubmitting] = React.useState(false);
+            
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                setSubmitting(true);
+                const success = await onSubmit(form);
+                if (success) {
+                    setForm({
+                        name: '', studentId: '', roll: '', section: 'A', phone: '',
+                        presentAddress: '', permanentAddress: '', bloodGroup: '', paymentClaim: 'No'
+                    });
+                }
+                setSubmitting(false);
+            };
+            
+            return React.createElement('div', { className: 'flex flex-col md:flex-row gap-12 items-start animate-fade-in' },
+                // Hero Section
+                React.createElement('div', { className: 'md:w-1/3 pt-4' },
+                    React.createElement('h1', { className: 'text-4xl md:text-5xl font-extrabold text-slate-900 mb-6 leading-tight' },
+                        'Banner Opening ',
+                        React.createElement('span', { className: 'text-red-600' }, 'Ceremony')
+                    ),
+                    React.createElement('p', { className: 'text-lg text-slate-600 mb-8 leading-relaxed' },
+                        'Join us for the grand unveiling of the AUST MECHA 29 banner. Please fill in your detailed information to complete registration.'
+                    ),
+                    React.createElement('div', { className: 'bg-white p-6 rounded-lg shadow-sm border border-slate-200 space-y-4' },
+                        React.createElement('div', { className: 'flex items-center space-x-4' },
+                            React.createElement('div', { className: 'w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center text-blue-600' },
+                                React.createElement(GraduationCap, { size: 20 })
+                            ),
+                            React.createElement('div', null,
+                                React.createElement('p', { className: 'font-semibold text-slate-900' }, 'ME Students Only'),
+                                React.createElement('p', { className: 'text-sm text-slate-500' }, 'Academic verification required')
+                            )
+                        )
+                    )
+                ),
+                
+                // Form Section
+                React.createElement('div', { className: 'md:w-2/3 w-full' },
+                    React.createElement('div', { className: 'bg-white rounded-xl shadow-xl border border-slate-200 p-8' },
+                        React.createElement('div', { className: 'mb-6 border-b border-slate-100 pb-4' },
+                            React.createElement('h2', { className: 'text-2xl font-bold text-slate-800' }, 'Registration Form'),
+                            React.createElement('p', { className: 'text-slate-500 text-sm mt-1' }, 'Please provide accurate details for the database.')
+                        ),
+                        
+                        React.createElement('form', { onSubmit: handleSubmit, className: 'space-y-6' },
+                            // Personal Information
+                            React.createElement('div', { className: 'space-y-4' },
+                                React.createElement('h3', { className: 'text-sm font-semibold text-slate-400 uppercase tracking-wider' }, 'Personal Information'),
+                                
+                                React.createElement('div', null,
+                                    React.createElement('label', { className: 'block text-sm font-medium text-slate-700 mb-1' }, 'Full Name (in English)'),
+                                    React.createElement('div', { className: 'relative' },
+                                        React.createElement(User, { className: 'absolute left-3 top-3 text-slate-400', size: 18 }),
+                                        React.createElement('input', {
+                                            required: true,
+                                            type: 'text',
+                                            placeholder: 'Md Roman',
+                                            className: 'w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition',
+                                            value: form.name,
+                                            onChange: e => setForm({...form, name: e.target.value})
+                                        })
+                                    )
+                                ),
+                                
+                                React.createElement('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
+                                    React.createElement('div', null,
+                                        React.createElement('label', { className: 'block text-sm font-medium text-slate-700 mb-1' }, 'Phone Number'),
+                                        React.createElement('div', { className: 'relative' },
+                                            React.createElement(Phone, { className: 'absolute left-3 top-3 text-slate-400', size: 18 }),
+                                            React.createElement('input', {
+                                                required: true,
+                                                type: 'tel',
+                                                placeholder: '017...',
+                                                className: 'w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition',
+                                                value: form.phone,
+                                                onChange: e => setForm({...form, phone: e.target.value})
+                                            })
+                                        )
+                                    ),
+                                    React.createElement('div', null,
+                                        React.createElement('label', { className: 'block text-sm font-medium text-slate-700 mb-1' }, 'Blood Group'),
+                                        React.createElement('div', { className: 'relative' },
+                                            React.createElement(Droplet, { className: 'absolute left-3 top-3 text-slate-400', size: 18 }),
+                                            React.createElement('select', {
+                                                className: 'w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition appearance-none bg-white',
+                                                value: form.bloodGroup,
+                                                onChange: e => setForm({...form, bloodGroup: e.target.value})
+                                            },
+                                                React.createElement('option', { value: '' }, 'Select Blood Group'),
+                                                BLOOD_GROUPS.map(g => React.createElement('option', { key: g, value: g }, g))
+                                            )
+                                        )
+                                    )
+                                )
+                            ),
+                            
+                            // Academic Details
+                            React.createElement('div', { className: 'space-y-4' },
+                                React.createElement('h3', { className: 'text-sm font-semibold text-slate-400 uppercase tracking-wider pt-2' }, 'Academic Details'),
+                                
+                                React.createElement('div', { className: 'grid grid-cols-1 md:grid-cols-3 gap-4' },
+                                    React.createElement('div', null,
+                                        React.createElement('label', { className: 'block text-sm font-medium text-slate-700 mb-1' }, 'Student ID'),
+                                        React.createElement('div', { className: 'relative' },
+                                            React.createElement(Hash, { className: 'absolute left-3 top-3 text-slate-400', size: 18 }),
+                                            React.createElement('input', {
+                                                required: true,
+                                                type: 'text',
+                                                placeholder: '21.01.01.001',
+                                                className: 'w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition',
+                                                value: form.studentId,
+                                                onChange: e => setForm({...form, studentId: e.target.value})
+                                            })
+                                        )
+                                    ),
+                                    React.createElement('div', null,
+                                        React.createElement('label', { className: 'block text-sm font-medium text-slate-700 mb-1' }, 'Roll Number'),
+                                        React.createElement('input', {
+                                            required: true,
+                                            type: 'number',
+                                            placeholder: '01',
+                                            className: 'w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition',
+                                            value: form.roll,
+                                            onChange: e => setForm({...form, roll: e.target.value})
+                                        })
+                                    ),
+                                    React.createElement('div', null,
+                                        React.createElement('label', { className: 'block text-sm font-medium text-slate-700 mb-1' }, 'Section'),
+                                        React.createElement('div', { className: 'relative' },
+                                            React.createElement(Layers, { className: 'absolute left-3 top-3 text-slate-400', size: 18 }),
+                                            React.createElement('select', {
+                                                className: 'w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition appearance-none bg-white',
+                                                value: form.section,
+                                                onChange: e => setForm({...form, section: e.target.value})
+                                            },
+                                                SECTIONS.map(s => React.createElement('option', { key: s, value: s }, s))
+                                            )
+                                        )
+                                    )
+                                )
+                            ),
+                            
+                            // Contact Details
+                            React.createElement('div', { className: 'space-y-4' },
+                                React.createElement('h3', { className: 'text-sm font-semibold text-slate-400 uppercase tracking-wider pt-2' }, 'Contact Details'),
+                                
+                                React.createElement('div', null,
+                                    React.createElement('label', { className: 'block text-sm font-medium text-slate-700 mb-1' }, 'Present Address (In Details)'),
+                                    React.createElement('div', { className: 'relative' },
+                                        React.createElement(MapPin, { className: 'absolute left-3 top-3 text-slate-400', size: 18 }),
+                                        React.createElement('textarea', {
+                                            required: true,
+                                            rows: '2',
+                                            placeholder: 'House, Road, Area, City...',
+                                            className: 'w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition',
+                                            value: form.presentAddress,
+                                            onChange: e => setForm({...form, presentAddress: e.target.value})
+                                        })
+                                    )
+                                ),
+                                
+                                React.createElement('div', null,
+                                    React.createElement('label', { className: 'block text-sm font-medium text-slate-700 mb-1' }, 'Permanent Address (In Details)'),
+                                    React.createElement('div', { className: 'relative' },
+                                        React.createElement(MapPin, { className: 'absolute left-3 top-3 text-slate-400', size: 18 }),
+                                        React.createElement('textarea', {
+                                            required: true,
+                                            rows: '2',
+                                            placeholder: 'Village, Post Office, Thana, District...',
+                                            className: 'w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none transition',
+                                            value: form.permanentAddress,
+                                            onChange: e => setForm({...form, permanentAddress: e.target.value})
+                                        })
+                                    )
+                                )
+                            ),
+                            
+                            // Payment Query
+                            React.createElement('div', { className: 'space-y-2 pt-2' },
+                                React.createElement('label', { className: 'block text-sm font-medium text-slate-700' }, 'Have you paid the fee for the event?'),
+                                React.createElement('div', { className: 'flex space-x-6' },
+                                    React.createElement('label', { className: 'flex items-center space-x-2 cursor-pointer' },
+                                        React.createElement('input', {
+                                            type: 'radio',
+                                            name: 'paymentClaim',
+                                            value: 'Yes',
+                                            checked: form.paymentClaim === 'Yes',
+                                            onChange: e => setForm({...form, paymentClaim: e.target.value}),
+                                            className: 'w-4 h-4 text-red-600 focus:ring-red-500 border-gray-300'
+                                        }),
+                                        React.createElement('span', { className: 'text-slate-700' }, 'Yes')
+                                    ),
+                                    React.createElement('label', { className: 'flex items-center space-x-2 cursor-pointer' },
+                                        React.createElement('input', {
+                                            type: 'radio',
+                                            name: 'paymentClaim',
+                                            value: 'No',
+                                            checked: form.paymentClaim === 'No',
+                                            onChange: e => setForm({...form, paymentClaim: e.target.value}),
+                                            className: 'w-4 h-4 text-red-600 focus:ring-red-500 border-gray-300'
+                                        }),
+                                        React.createElement('span', { className: 'text-slate-700' }, 'No')
+                                    )
+                                )
+                            ),
+                            
+                            // Submit Button
+                            React.createElement('button', {
+                                disabled: submitting,
+                                type: 'submit',
+                                className: 'w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-lg shadow-md hover:shadow-lg transform active:scale-95 transition-all flex items-center justify-center space-x-2 mt-4'
+                            },
+                                submitting ? 
+                                    React.createElement('span', { className: 'loader' }, 'Processing...') :
+                                    React.createElement(React.Fragment, null,
+                                        React.createElement(Send, { size: 18 }),
+                                        React.createElement('span', null, 'Register Now')
+                                    )
+                            )
+                        )
+                    )
+                )
+            );
+        }
+        
+        // Login View Component
+        function LoginView({ onLogin, onCancel }) {
+            const [username, setUsername] = React.useState('');
+            const [password, setPassword] = React.useState('');
+            
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                onLogin(username, password);
+            };
+            
+            return React.createElement('div', { className: 'max-w-md mx-auto mt-16 bg-white p-8 rounded-xl shadow-2xl border border-slate-100' },
+                React.createElement('div', { className: 'text-center mb-8' },
+                    React.createElement('div', { className: 'w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4 text-slate-700' },
+                        React.createElement(LayoutDashboard, { size: 32 })
+                    ),
+                    React.createElement('h2', { className: 'text-2xl font-bold text-slate-900' }, 'Admin Portal'),
+                    React.createElement('p', { className: 'text-slate-500' }, 'Secure access for organizers')
+                ),
+                
+                React.createElement('form', { onSubmit: handleSubmit, className: 'space-y-4' },
+                    React.createElement('div', null,
+                        React.createElement('label', { className: 'block text-sm font-medium text-slate-700 mb-1' }, 'Username'),
+                        React.createElement('input', {
+                            autoFocus: true,
+                            type: 'text',
+                            className: 'w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none',
+                            value: username,
+                            onChange: (e) => setUsername(e.target.value)
+                        })
+                    ),
+                    React.createElement('div', null,
+                        React.createElement('label', { className: 'block text-sm font-medium text-slate-700 mb-1' }, 'Password'),
+                        React.createElement('input', {
+                            type: 'password',
+                            className: 'w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none',
+                            value: password,
+                            onChange: (e) => setPassword(e.target.value)
+                        })
+                    ),
+                    React.createElement('div', { className: 'flex space-x-3 pt-4' },
+                        React.createElement('button', {
+                            type: 'button',
+                            onClick: onCancel,
+                            className: 'w-1/2 py-2 border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-700 font-medium transition'
+                        }, 'Cancel'),
+                        React.createElement('button', {
+                            type: 'submit',
+                            className: 'w-1/2 py-2 bg-blue-600 rounded-lg hover:bg-blue-700 text-white font-medium shadow-md transition'
+                        }, 'Login')
+                    )
+                )
+            );
+        }
+        
+        // Dashboard View Component
+        function DashboardView({ data, onNotification }) {
+            const [filter, setFilter] = React.useState('');
+            const [selectedReg, setSelectedReg] = React.useState(null);
+            
+            // Analytics Calculations
+            const stats = React.useMemo(() => {
+                const total = data.length;
+                const paid = data.filter(r => r.feePaid).length;
+                return {
+                    total,
+                    paid,
+                    unpaid: total - paid,
+                    revenue: paid * 100
+                };
+            }, [data]);
+            
+            const pieData = [
+                { name: 'Paid', value: stats.paid },
+                { name: 'Not Paid', value: stats.unpaid }
+            ];
+            
+            const barData = React.useMemo(() => {
+                const counts = { A: 0, B: 0 };
+                data.forEach(r => { if (counts[r.section] !== undefined) counts[r.section]++; });
+                return Object.keys(counts).map(key => ({ name: `Section ${key}`, count: counts[key] }));
+            }, [data]);
+            
+            const lineData = React.useMemo(() => {
+                const daily = {};
+                data.forEach(r => {
+                    const day = getDayString(r.createdAt);
+                    if (!daily[day]) daily[day] = 0;
+                    daily[day]++;
+                });
+                return Object.keys(daily)
+                    .sort((a, b) => new Date(a) - new Date(b))
+                    .map(date => ({ date, registrations: daily[date] }));
+            }, [data]);
+            
+            // Handlers
+            const toggleFee = async (id, currentStatus) => {
+                try {
+                    const db = firebase.firestore();
+                    await db.collection('artifacts')
+                        .doc(appId)
+                        .collection('public')
+                        .doc('data')
+                        .collection(COLLECTION_NAME)
+                        .doc(id)
+                        .update({
+                            feePaid: !currentStatus
+                        });
+                    onNotification(`Status updated to ${!currentStatus ? 'Paid' : 'Unpaid'}`);
+                } catch (e) {
+                    onNotification('Update failed', 'error');
+                }
+            };
+            
+            const handleDelete = async (id) => {
+                if (!window.confirm('Are you sure you want to delete this registration?')) return;
+                try {
+                    const db = firebase.firestore();
+                    await db.collection('artifacts')
+                        .doc(appId)
+                        .collection('public')
+                        .doc('data')
+                        .collection(COLLECTION_NAME)
+                        .doc(id)
+                        .delete();
+                    onNotification('Registration deleted', 'success');
+                    setSelectedReg(null);
+                } catch (e) {
+                    onNotification('Delete failed', 'error');
+                }
+            };
+            
+            const handleExport = () => {
+                try {
+                    if (data.length === 0) {
+                        onNotification('No data to export', 'error');
+                        return;
+                    }
+                    
+                    const headers = ['Name', 'Student ID', 'Roll', 'Section', 'Phone', 'Blood Group', 'Present Addr', 'Permanent Addr', 'User Claims Paid', 'Official Status', 'Registered At'];
+                    
+                    const rowData = data.map(r => [
+                        escapeCsv(r.name),
+                        escapeCsv(r.studentId),
+                        escapeCsv(r.roll),
+                        escapeCsv(r.section),
+                        escapeCsv(r.phone),
+                        escapeCsv(r.bloodGroup),
+                        escapeCsv(r.presentAddress),
+                        escapeCsv(r.permanentAddress),
+                        escapeCsv(r.paymentClaim || 'No'),
+                        escapeCsv(r.feePaid ? 'Paid' : 'Unpaid'),
+                        escapeCsv(formatDate(r.createdAt))
+                    ].join(','));
+                    
+                    const csvContent = "\uFEFF" + [headers.join(','), ...rowData].join('\n');
+                    
+                    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.setAttribute('download', `AUST_MECHA_29_Registrations_${new Date().toISOString().slice(0,10)}.csv`);
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    onNotification('Export downloaded successfully!', 'success');
+                    
+                } catch (error) {
+                    console.error("Export failed:", error);
+                    onNotification('Export failed. Check console.', 'error');
+                }
+            };
+            
+            const filteredData = data.filter(r => 
+                (r.name && r.name.toLowerCase().includes(filter.toLowerCase())) || 
+                (r.studentId && r.studentId.includes(filter))
+            );
+            
+            return React.createElement('div', { className: 'space-y-8 animate-fade-in' },
+                // Header
+                React.createElement('div', { className: 'flex flex-col md:flex-row justify-between items-start md:items-center gap-4' },
+                    React.createElement('div', null,
+                        React.createElement('h2', { className: 'text-3xl font-bold text-slate-800' }, 'Admin Dashboard'),
+                        React.createElement('p', { className: 'text-slate-500' }, 'Overview of AUST MECHA 29 registrations')
+                    ),
+                    React.createElement('div', { className: 'flex space-x-3' },
+                        React.createElement('button', {
+                            onClick: handleExport,
+                            className: 'flex items-center space-x-2 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg transition shadow-sm'
+                        },
+                            React.createElement(Download, { size: 18 }),
+                            React.createElement('span', null, 'Export CSV')
+                        )
+                    )
+                ),
+                
+                // Stat Cards
+                React.createElement('div', { className: 'grid grid-cols-1 md:grid-cols-3 gap-6' },
+                    React.createElement(StatCard, { 
+                        title: 'Total Registrations', 
+                        value: stats.total, 
+                        icon: React.createElement(Users, { className: 'text-blue-500' }), 
+                        color: 'blue' 
+                    }),
+                    React.createElement(StatCard, { 
+                        title: 'Total Fee Paid', 
+                        value: stats.paid, 
+                        icon: React.createElement(CheckCircle, { className: 'text-green-500' }), 
+                        color: 'green' 
+                    }),
+                    React.createElement(StatCard, { 
+                        title: 'Pending Payments', 
+                        value: stats.unpaid, 
+                        icon: React.createElement(XCircle, { className: 'text-red-500' }), 
+                        color: 'red' 
+                    })
+                ),
+                
+                // Charts
+                React.createElement('div', { className: 'grid grid-cols-1 lg:grid-cols-2 gap-6' },
+                    // Payment Status Pie Chart
+                    React.createElement('div', { className: 'bg-white p-6 rounded-xl shadow-sm border border-slate-200' },
+                        React.createElement('h3', { className: 'text-lg font-semibold mb-4 text-slate-800' }, 'Payment Status'),
+                        React.createElement('div', { className: 'h-64' },
+                            React.createElement(ResponsiveContainer, { width: "100%", height: "100%" },
+                                React.createElement(PieChart, null,
+                                    React.createElement(Pie, {
+                                        data: pieData,
+                                        cx: "50%",
+                                        cy: "50%",
+                                        innerRadius: 60,
+                                        outerRadius: 80,
+                                        fill: "#8884d8",
+                                        paddingAngle: 5,
+                                        dataKey: "value"
+                                    },
+                                        React.createElement(Cell, { fill: "#10B981" }),
+                                        React.createElement(Cell, { fill: "#EF4444" })
+                                    ),
+                                    React.createElement(RechartsTooltip),
+                                    React.createElement(Legend, { verticalAlign: "bottom", height: 36 })
+                                )
+                            )
+                        )
+                    ),
+                    
+                    // Section Distribution Bar Chart
+                    React.createElement('div', { className: 'bg-white p-6 rounded-xl shadow-sm border border-slate-200' },
+                        React.createElement('h3', { className: 'text-lg font-semibold mb-4 text-slate-800' }, 'Section Distribution'),
+                        React.createElement('div', { className: 'h-64' },
+                            React.createElement(ResponsiveContainer, { width: "100%", height: "100%" },
+                                React.createElement(BarChart, { data: barData },
+                                    React.createElement(CartesianGrid, { strokeDasharray: "3 3", vertical: false }),
+                                    React.createElement(XAxis, { dataKey: "name" }),
+                                    React.createElement(YAxis, { allowDecimals: false }),
+                                    React.createElement(RechartsTooltip, { cursor: { fill: '#f1f5f9' } }),
+                                    React.createElement(Bar, { dataKey: "count", fill: "#3B82F6", radius: [4, 4, 0, 0], barSize: 50 })
+                                )
+                            )
+                        )
+                    ),
+                    
+                    // Registration Trend Line Chart
+                    React.createElement('div', { className: 'bg-white p-6 rounded-xl shadow-sm border border-slate-200 lg:col-span-2' },
+                        React.createElement('h3', { className: 'text-lg font-semibold mb-4 text-slate-800' }, 'Registration Trend'),
+                        React.createElement('div', { className: 'h-64' },
+                            React.createElement(ResponsiveContainer, { width: "100%", height: "100%" },
+                                React.createElement(LineChart, { data: lineData },
+                                    React.createElement(CartesianGrid, { strokeDasharray: "3 3", vertical: false }),
+                                    React.createElement(XAxis, { dataKey: "date" }),
+                                    React.createElement(YAxis, { allowDecimals: false }),
+                                    React.createElement(RechartsTooltip),
+                                    React.createElement(Line, { 
+                                        type: "monotone", 
+                                        dataKey: "registrations", 
+                                        stroke: "#6366f1", 
+                                        strokeWidth: 3, 
+                                        dot: { r: 4 }, 
+                                        activeDot: { r: 8 } 
+                                    })
+                                )
+                            )
+                        )
+                    )
+                ),
+                
+                // Data Table
+                React.createElement('div', { className: 'bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden' },
+                    React.createElement('div', { className: 'p-6 border-b border-slate-100 flex flex-col md:flex-row justify-between items-center gap-4' },
+                        React.createElement('h3', { className: 'text-lg font-semibold text-slate-800' }, 'Submission Records'),
+                        React.createElement('div', { className: 'relative w-full md:w-64' },
+                            React.createElement(Search, { className: 'absolute left-3 top-2.5 text-slate-400', size: 18 }),
+                            React.createElement('input', {
+                                type: 'text',
+                                placeholder: 'Search ID or Name...',
+                                className: 'w-full pl-10 pr-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500',
+                                value: filter,
+                                onChange: e => setFilter(e.target.value)
+                            })
+                        )
+                    ),
+                    
+                    React.createElement('div', { className: 'overflow-x-auto' },
+                        React.createElement('table', { className: 'w-full text-left border-collapse' },
+                            React.createElement('thead', null,
+                                React.createElement('tr', { className: 'bg-slate-50 text-slate-600 text-sm font-semibold uppercase tracking-wider' },
+                                    React.createElement('th', { className: 'px-6 py-4' }, 'Name'),
+                                    React.createElement('th', { className: 'px-6 py-4' }, 'Student ID'),
+                                    React.createElement('th', { className: 'px-6 py-4' }, 'Roll'),
+                                    React.createElement('th', { className: 'px-6 py-4' }, 'Phone'),
+                                    React.createElement('th', { className: 'px-6 py-4' }, 'Status'),
+                                    React.createElement('th', { className: 'px-6 py-4 text-right' }, 'Actions')
+                                )
+                            ),
+                            React.createElement('tbody', { className: 'divide-y divide-slate-100' },
+                                filteredData.length > 0 ? filteredData.map((reg) =>
+                                    React.createElement('tr', { key: reg.id, className: 'hover:bg-slate-50 transition' },
+                                        React.createElement('td', { className: 'px-6 py-4 font-medium text-slate-900' },
+                                            reg.name,
+                                            reg.paymentClaim === 'Yes' && !reg.feePaid &&
+                                                React.createElement('span', { className: 'block text-xs text-orange-500 font-normal' }, 'Claims Paid')
+                                        ),
+                                        React.createElement('td', { className: 'px-6 py-4 text-slate-600 font-mono text-sm' }, reg.studentId),
+                                        React.createElement('td', { className: 'px-6 py-4 text-slate-600' }, reg.roll),
+                                        React.createElement('td', { className: 'px-6 py-4 text-slate-600 text-sm' }, reg.phone),
+                                        React.createElement('td', { className: 'px-6 py-4' },
+                                            React.createElement('button', {
+                                                onClick: () => toggleFee(reg.id, reg.feePaid),
+                                                className: `flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-bold transition ${reg.feePaid ? 'bg-green-100 text-green-700 hover:bg-green-200' : 'bg-red-100 text-red-700 hover:bg-red-200'}`
+                                            },
+                                                reg.feePaid ? 
+                                                    React.createElement(CheckCircle, { size: 12 }) : 
+                                                    React.createElement(XCircle, { size: 12 }),
+                                                React.createElement('span', null, reg.feePaid ? 'VERIFIED PAID' : 'NOT VERIFIED')
+                                            )
+                                        ),
+                                        React.createElement('td', { className: 'px-6 py-4 text-right' },
+                                            React.createElement('div', { className: 'flex justify-end space-x-2' },
+                                                React.createElement('button', {
+                                                    onClick: () => setSelectedReg(reg),
+                                                    className: 'p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition'
+                                                },
+                                                    React.createElement(Eye, { size: 18 })
+                                                ),
+                                                React.createElement('button', {
+                                                    onClick: () => handleDelete(reg.id),
+                                                    className: 'p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition'
+                                                },
+                                                    React.createElement(Trash2, { size: 18 })
+                                                )
+                                            )
+                                        )
+                                    )
+                                ) : (
+                                    React.createElement('tr', null,
+                                        React.createElement('td', { colSpan: 6, className: 'px-6 py-12 text-center text-slate-400' },
+                                            'No records found matching your search.'
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    )
+                ),
+                
+                // Detail Modal
+                selectedReg && React.createElement('div', { className: 'fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm' },
+                    React.createElement('div', { className: 'bg-white rounded-xl shadow-2xl max-w-2xl w-full p-6 animate-scale-in overflow-y-auto max-h-[90vh]' },
+                        React.createElement('div', { className: 'flex justify-between items-start mb-6' },
+                            React.createElement('div', null,
+                                React.createElement('h3', { className: 'text-2xl font-bold text-slate-900' }, selectedReg.name),
+                                React.createElement('p', { className: 'text-slate-500' }, `${selectedReg.studentId} | Roll: ${selectedReg.roll}`)
+                            ),
+                            React.createElement('button', { 
+                                onClick: () => setSelectedReg(null),
+                                className: 'text-slate-400 hover:text-slate-600'
+                            },
+                                React.createElement(X, { size: 24 })
+                            )
+                        ),
+                        
+                        React.createElement('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-6' },
+                            React.createElement('div', { className: 'space-y-4' },
+                                React.createElement('h4', { className: 'font-semibold text-slate-800 border-b border-slate-100 pb-2' }, 'Academic & Personal'),
+                                React.createElement(DetailRow, { label: "Section", value: selectedReg.section }),
+                                React.createElement(DetailRow, { label: "Phone", value: selectedReg.phone }),
+                                React.createElement(DetailRow, { label: "Blood Group", value: selectedReg.bloodGroup || 'Not Provided' }),
+                                React.createElement(DetailRow, { label: "Registered At", value: formatDate(selectedReg.createdAt) })
+                            ),
+                            
+                            React.createElement('div', { className: 'space-y-4' },
+                                React.createElement('h4', { className: 'font-semibold text-slate-800 border-b border-slate-100 pb-2' }, 'Addresses'),
+                                React.createElement('div', null,
+                                    React.createElement('span', { className: 'text-xs text-slate-500 uppercase tracking-wider block mb-1' }, 'Present Address'),
+                                    React.createElement('p', { className: 'text-sm text-slate-800 bg-slate-50 p-2 rounded border border-slate-100' }, selectedReg.presentAddress || 'N/A')
+                                ),
+                                React.createElement('div', null,
+                                    React.createElement('span', { className: 'text-xs text-slate-500 uppercase tracking-wider block mb-1' }, 'Permanent Address'),
+                                    React.createElement('p', { className: 'text-sm text-slate-800 bg-slate-50 p-2 rounded border border-slate-100' }, selectedReg.permanentAddress || 'N/A')
+                                )
+                            )
+                        ),
+                        
+                        React.createElement('div', { className: 'mt-6 p-4 bg-slate-50 rounded-lg border border-slate-100' },
+                            React.createElement('h4', { className: 'font-semibold text-slate-800 mb-2' }, 'Payment Verification'),
+                            React.createElement('div', { className: 'flex flex-col md:flex-row justify-between items-center gap-4' },
+                                React.createElement('div', { className: 'flex items-center space-x-2' },
+                                    React.createElement('span', { className: 'text-sm text-slate-500' }, 'Student Claims:'),
+                                    React.createElement('span', { className: `font-bold ${selectedReg.paymentClaim === 'Yes' ? 'text-green-600' : 'text-red-500'}` },
+                                        selectedReg.paymentClaim === 'Yes' ? 'Paid' : 'Not Paid'
+                                    )
+                                ),
+                                React.createElement('div', { className: 'flex items-center space-x-4' },
+                                    React.createElement('span', { className: 'text-sm text-slate-500' }, 'Official Status:'),
+                                    React.createElement('button', {
+                                        onClick: () => toggleFee(selectedReg.id, selectedReg.feePaid),
+                                        className: `px-4 py-2 rounded-lg text-sm font-bold transition shadow-sm ${selectedReg.feePaid ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-red-600 text-white hover:bg-red-700'}`
+                                    },
+                                        selectedReg.feePaid ? 'Verified Paid' : 'Mark as Unpaid'
+                                    )
+                                )
+                            )
+                        ),
+                        
+                        React.createElement('div', { className: 'mt-8 flex justify-end' },
+                            React.createElement('button', {
+                                onClick: () => setSelectedReg(null),
+                                className: 'px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg transition'
+                            }, 'Close')
+                        )
+                    )
+                )
+            );
+        }
+        
+        // StatCard Component
+        function StatCard({ title, value, icon, color }) {
+            const bgColors = {
+                blue: 'bg-blue-50',
+                green: 'bg-green-50',
+                red: 'bg-red-50'
+            };
+            
+            return React.createElement('div', { className: 'bg-white p-6 rounded-xl shadow-sm border border-slate-200 flex items-center space-x-4 hover:shadow-md transition duration-300' },
+                React.createElement('div', { className: `w-12 h-12 rounded-full ${bgColors[color]} flex items-center justify-center` },
+                    icon
+                ),
+                React.createElement('div', null,
+                    React.createElement('p', { className: 'text-slate-500 text-sm font-medium' }, title),
+                    React.createElement('h4', { className: 'text-2xl font-bold text-slate-900' }, value)
+                )
+            );
+        }
+        
+        // DetailRow Component
+        function DetailRow({ label, value }) {
+            return React.createElement('div', { className: 'flex justify-between items-center py-1' },
+                React.createElement('span', { className: 'text-slate-500 text-sm' }, label),
+                React.createElement('span', { className: 'text-slate-900 font-medium' }, value)
+            );
+        }
+        
+        // Render the app
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(React.createElement(App));
+    </script>
+</body>
+</html>
